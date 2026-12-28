@@ -875,10 +875,10 @@ pub fn list_remote_hosts() -> Vec<Value> {
             })
             .collect();
     for entry in &mut reader.hosts {
-        if let Some(host) = entry.get("host").and_then(Value::as_str) {
-            if let Some(command) = commands.get(host) {
-                entry["command"] = json!(command);
-            }
+        if let Some(host) = entry.get("host").and_then(Value::as_str)
+            && let Some(command) = commands.get(host)
+        {
+            entry["command"] = json!(command);
         }
     }
     reader.hosts
@@ -1567,10 +1567,8 @@ pub fn remove_saved_host(list: remote::ssh::hosts::List, host: &str) -> Answer<O
         .into_iter()
         .chain(list_remote_hosts())
         .any(|entry| entry.get("host").and_then(Value::as_str) == Some(host));
-    if !known {
-        if let Err(error) = system::secrets::save(host, &Default::default()) {
-            eprintln!("orx up: {error:#}");
-        }
+    if !known && let Err(error) = system::secrets::save(host, &Default::default()) {
+        eprintln!("orx up: {error:#}");
     }
     Ok(OK)
 }

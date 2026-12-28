@@ -453,10 +453,11 @@ impl RemoteSessionManager {
                 .as_deref()
                 .and_then(|origin| location.strip_prefix(origin))
                 .unwrap_or(location);
-            if path.starts_with('/') && !path.starts_with("//") {
-                if let Ok(value) = HeaderValue::from_str(&format!("{prefix}{path}")) {
-                    response.headers_mut().insert(header::LOCATION, value);
-                }
+            if path.starts_with('/')
+                && !path.starts_with("//")
+                && let Ok(value) = HeaderValue::from_str(&format!("{prefix}{path}"))
+            {
+                response.headers_mut().insert(header::LOCATION, value);
             }
         }
         response
@@ -480,21 +481,21 @@ impl RemoteSessionManager {
         saved: Option<SavedRemoteSession>,
     ) -> Result<(bool, RemoteSessionInfo)> {
         let mut registry = self.registry.lock().await;
-        if let Some(id) = registry.by_host.get(&host) {
-            if let Some(session) = registry.by_id.get(id).cloned() {
-                drop(registry);
-                let reconnect = {
-                    let mut info = session.info.write().await;
-                    info.ui_preferences = preferences;
-                    info.status == RemoteSessionStatus::Disconnected && info.needs_user.is_none()
-                };
-                let info = if reconnect {
-                    reconnect_session(session).await
-                } else {
-                    session.info.read().await.clone()
-                };
-                return Ok((false, info));
-            }
+        if let Some(id) = registry.by_host.get(&host)
+            && let Some(session) = registry.by_id.get(id).cloned()
+        {
+            drop(registry);
+            let reconnect = {
+                let mut info = session.info.write().await;
+                info.ui_preferences = preferences;
+                info.status == RemoteSessionStatus::Disconnected && info.needs_user.is_none()
+            };
+            let info = if reconnect {
+                reconnect_session(session).await
+            } else {
+                session.info.read().await.clone()
+            };
+            return Ok((false, info));
         }
 
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", gateway_port.unwrap_or(0)))
@@ -784,13 +785,13 @@ async fn fail_session_if_current(
         info.fail(error);
         update(info);
 
-        if error.is::<Refused>() {
-            if let Err(failed) = save_session(session, info, Some(error.to_string())) {
-                eprintln!(
-                    "orx: could not record that {} refused the login: {failed:#}",
-                    info.host
-                );
-            }
+        if error.is::<Refused>()
+            && let Err(failed) = save_session(session, info, Some(error.to_string()))
+        {
+            eprintln!(
+                "orx: could not record that {} refused the login: {failed:#}",
+                info.host
+            );
         }
     })
     .await;
@@ -2726,11 +2727,11 @@ async fn join_round(session: &Arc<RemoteSession>, upstream: &Upstream, piece: f6
 
         size = 0.0;
         tokio::task::yield_now().await;
-        if let Ok(last) = ask_health(session, upstream).await {
-            if let Ok(Ok(first)) = (&mut recent.first_answer).await {
-                let per_second = recent.sent / (last - first).as_secs_f64();
-                size = per_second.min(2.0 * recent.sent);
-            }
+        if let Ok(last) = ask_health(session, upstream).await
+            && let Ok(Ok(first)) = (&mut recent.first_answer).await
+        {
+            let per_second = recent.sent / (last - first).as_secs_f64();
+            size = per_second.min(2.0 * recent.sent);
         }
     }
 
@@ -2984,20 +2985,17 @@ fn sanitized_request_headers(
     if let Ok(value) = HeaderValue::from_str(origin) {
         headers.insert(header::ORIGIN, value);
     }
-    if let Ok(url) = reqwest::Url::parse(origin) {
-        if let Some(authority) = url.host_str().map(|host| match url.port() {
+    if let Ok(url) = reqwest::Url::parse(origin)
+        && let Some(authority) = url.host_str().map(|host| match url.port() {
             Some(port) => format!("{host}:{port}"),
             None => host.to_string(),
-        }) {
-            if let Ok(value) = HeaderValue::from_str(&authority) {
-                headers.insert(header::HOST, value);
-            }
-        }
+        })
+        && let Ok(value) = HeaderValue::from_str(&authority)
+    {
+        headers.insert(header::HOST, value);
     }
-    if had_referer {
-        if let Ok(value) = HeaderValue::from_str(&format!("{origin}/")) {
-            headers.insert(header::REFERER, value);
-        }
+    if had_referer && let Ok(value) = HeaderValue::from_str(&format!("{origin}/")) {
+        headers.insert(header::REFERER, value);
     }
     if let Some(token) = bearer {
         if let Ok(value) = HeaderValue::from_str(&format!("Bearer {token}")) {
@@ -3024,15 +3022,13 @@ fn proxy_http_response(
         {
             continue;
         }
-        if name == header::LOCATION {
-            if let Ok(location) = value.to_str() {
-                if let Some(rewritten) =
-                    rewrite_loopback_location(location, browser_origin, upstream_origin)
-                {
-                    builder = builder.header(name, rewritten);
-                    continue;
-                }
-            }
+        if name == header::LOCATION
+            && let Ok(location) = value.to_str()
+            && let Some(rewritten) =
+                rewrite_loopback_location(location, browser_origin, upstream_origin)
+        {
+            builder = builder.header(name, rewritten);
+            continue;
         }
         builder = builder.header(name, value);
     }
