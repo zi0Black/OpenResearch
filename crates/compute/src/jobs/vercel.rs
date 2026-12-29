@@ -1046,7 +1046,6 @@ pub async fn stream_logs(
         .args(["logs", sandbox_name])
         .env(super::PYTHONUNBUFFERED, "1")
         .envs(auth_env())
-        .stdin(Stdio::null())
         .kill_on_drop(true)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1112,7 +1111,6 @@ pub async fn preflight(
     }
     let probe = system::process::tokio_command(VERCEL_ENV.interpreter())
         .args(["-c", VERCEL_ENV.ready_check])
-        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .output()

@@ -1466,7 +1466,6 @@ fn relaunch_as_app(no_telemetry: bool) {
             app.env(commands::app::APP_NO_TELEMETRY_ENV, "1");
         }
         app.arg(commands::app::APP_ARG)
-            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
@@ -1637,6 +1636,7 @@ async fn dispatch(command: Command) -> system::error::Result<()> {
             if let Err(error) = commands::up::relay_stderr() {
                 eprintln!("orx up: could not relay stderr to the app window: {error}");
             }
+            commands::up::take_window_lease_off_stdin()?;
         }
         if args.remote.is_none() {
             local::storage::prepare().await?;

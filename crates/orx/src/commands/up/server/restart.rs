@@ -142,12 +142,51 @@ pub(in crate::commands::up) async fn window_closed() {
     let (closed, gone) = tokio::sync::oneshot::channel();
     std::thread::spawn(move || {
         use std::io::Read as _;
-        let mut stdin = std::io::stdin();
-        let mut buffer = [0; 256];
-        while matches!(stdin.read(&mut buffer), Ok(read) if read > 0) {}
+        if let Some(mut lease) = WINDOW_LEASE.get() {
+            let mut buffer = [0; 256];
+            while matches!(lease.read(&mut buffer), Ok(read) if read > 0) {}
+        }
         let _ = closed.send(());
     });
     let _ = gone.await;
+}
+
+static WINDOW_LEASE: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+
+pub(crate) fn take_window_lease_off_stdin() -> std::io::Result<()> {
+    #[cfg(unix)]
+    let lease = std::os::fd::AsFd::as_fd(&std::io::stdin()).try_clone_to_owned()?;
+    #[cfg(windows)]
+    let lease =
+        std::os::windows::io::AsHandle::as_handle(&std::io::stdin()).try_clone_to_owned()?;
+    if WINDOW_LEASE.set(lease.into()).is_err() {
+        return Err(std::io::Error::other("the window's lease is taken already"));
+    }
+
+    let null = std::fs::File::open(if cfg!(windows) { "NUL" } else { "/dev/null" })?;
+    // SAFETY: a plain syscall on descriptors this process owns.
+    #[cfg(unix)]
+    if unsafe { libc::dup2(std::os::fd::AsRawFd::as_raw_fd(&null), libc::STDIN_FILENO) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{AsRawHandle as _, IntoRawHandle as _};
+        use windows_sys::Win32::System::Console::{SetStdHandle, STD_INPUT_HANDLE};
+        // SAFETY: a plain syscall; on success the handle is released to stay open as stdin.
+        if unsafe { SetStdHandle(STD_INPUT_HANDLE, null.as_raw_handle()) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let _ = null.into_raw_handle();
+    }
+    Ok(())
+}
+
+pub(crate) fn successor_stdin() -> std::io::Result<std::process::Stdio> {
+    WINDOW_LEASE.get().map_or_else(
+        || Ok(std::process::Stdio::inherit()),
+        |lease| lease.try_clone().map(std::process::Stdio::from),
+    )
 }
 
 pub(in crate::commands::up) struct StderrRelay {
@@ -268,8 +307,12 @@ pub(crate) fn flush_stderr() {
 pub(crate) fn exec(command: &mut std::process::Command) -> std::io::Error {
     use std::os::unix::process::CommandExt as _;
 
+    let stdin = match successor_stdin() {
+        Ok(stdin) => stdin,
+        Err(error) => return error,
+    };
     flush_stderr();
-    let error = command.stderr(successor_stderr()).exec();
+    let error = command.stdin(stdin).stderr(successor_stderr()).exec();
     if let Some(relay) = STDERR_RELAY.get() {
         // SAFETY: a plain syscall on descriptors this process owns.
         unsafe {
