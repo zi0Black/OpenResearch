@@ -272,6 +272,19 @@ impl<E: QueryFragment<Sqlite>> QueryFragment<Sqlite> for ContainsText<E> {
     }
 }
 
+pub fn chat_message_has_steered_image() -> crate::Fragment<Bool> {
+    crate::fragment(diesel::dsl::sql::<Bool>(
+        "EXISTS (
+            SELECT 1 FROM json_each(chat_messages.parts_json) AS part
+            WHERE part.type = 'object' AND json_extract(part.value, '$.type') = 'steer'
+              AND EXISTS (
+                  SELECT 1 FROM json_each(part.value, '$.children') AS child
+                  WHERE child.type = 'object' AND json_extract(child.value, '$.type') = 'image'
+              )
+        )",
+    ))
+}
+
 #[derive(Debug, Clone, QueryId)]
 pub struct FtsMatch<T> {
     table: T,

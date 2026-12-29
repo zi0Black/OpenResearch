@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { TINY_WEBM_BASE64 } from '../src/machines.ts'
 import { present } from '../src/shape.ts'
@@ -289,6 +290,34 @@ test('streaming upload succeeds above the removed 30 MiB ceiling', async ({ page
   const added = listEntries(attachments).filter((entry) => !before.has(entry))
   expect(added).toHaveLength(1)
   expect(statSync(path.join(attachments, added[0], 'large.bin')).size).toBe(size)
+})
+
+test('a shared upload stays until the project with its last steered reference is deleted', async ({ orx, project }) => {
+  const other = await orx.createProject('shared-upload')
+  const { session: original } = await orx.call('chats.create', null, { projectId: project.id })
+  const { session: copy } = await orx.call('chats.create', null, { projectId: other.id })
+  const attachments = path.join(orx.data, 'chat-attachments')
+  mkdirSync(attachments, { recursive: true })
+  const video = path.join(attachments, 'att-shared.webm')
+  const notes = path.join(attachments, 'att-notes.md')
+  writeFileSync(video, 'video')
+  writeFileSync(notes, 'notes')
+
+  const db = new DatabaseSync(path.join(orx.data, 'store.db'), { timeout: 5000 })
+  try {
+    const insert = db.prepare(`INSERT INTO chat_messages (id, session_id, role, parts_json, created_at)
+      VALUES (?, ?, ?, jsonb(?), ?)`)
+    insert.run(original.id, original.id, 'user', '[{"type":"image","text":"att-shared.webm"},{"type":"image","text":"att-notes.md"}]', Date.now())
+    insert.run(copy.id, copy.id, 'assistant', String.raw`[{"type":"\u0073teer","children":[{"type":"\u0069mage","text":"att-shared.webm"}]}]`, Date.now())
+  } finally {
+    db.close()
+  }
+
+  await orx.call('chats.delete', { id: original.id }, null)
+  expect(existsSync(notes)).toBe(false)
+  expect(existsSync(video)).toBe(true)
+  await orx.call('projects.delete', { id: other.id }, { deleteArtifacts: false })
+  expect(existsSync(video)).toBe(false)
 })
 
 test('an old upload no chat uses is removed, and images sent before and during a reply stay', async ({ page, agent, launchOrx }) => {

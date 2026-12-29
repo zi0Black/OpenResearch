@@ -250,7 +250,7 @@ pub fn attachment_message_parts(
         .filter(
             chat_messages::role
                 .eq("user")
-                .or(store_sql::contains_text(chat_messages::parts_json, "steer")),
+                .or(store_sql::chat_message_has_steered_image()),
         )
         .select((chat_messages::role, chat_messages::parts_json));
     Ok(match in_sessions(fragment(chat_messages::session_id)) {
